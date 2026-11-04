@@ -36,6 +36,7 @@
 
 # Visual Studio cache directory
 .vs/
+.venv/
 
 # Gradle cache directory
 .gradle/
