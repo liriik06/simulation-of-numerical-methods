@@ -7,6 +7,7 @@ import argparse
 import csv
 import json
 import math
+import os
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
@@ -17,7 +18,7 @@ from typing import Iterable
 # === НАСТРОЙКА ПРЕДПОЧТИТЕЛЬНОЙ ПАПКИ ДЛЯ CSV ===
 # Укажите желаемый путь, например: Path(r"C:\MySimulations") или Path("/home/user/data")
 # Если оставить None, папка будет выбираться динамически (например, папка со скриптом)
-PREFERRED_CSV_DIR: Path | None = Path(r"C:\Users\LIRIIK06\AppData\LocalLow\DefaultCompany\simulation of numerical methods\NumericalMethodTrajectories")
+PREFERRED_CSV_DIR: Path | None = None
 # ===============================================
 
 
@@ -93,6 +94,14 @@ def parse_arguments() -> argparse.Namespace:
         help="Построить только указанный объект. Можно передать несколько раз.",
     )
     parser.add_argument(
+        "--initial-directory",
+        type=Path,
+        help=(
+            "Папка, которая будет открыта первой в диалоге выбора CSV. "
+            "Меню Unity передаёт сюда выбранную пользователем папку сохранения."
+        ),
+    )
+    parser.add_argument(
         "--list-objects",
         action="store_true",
         help="Показать имена объектов в CSV и завершить работу.",
@@ -123,7 +132,7 @@ def parse_arguments() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def choose_csv_file() -> Path:
+def choose_csv_file(initial_directory: Path | None = None) -> Path:
     try:
         from tkinter import Tk, filedialog
     except ImportError as error:
@@ -131,12 +140,21 @@ def choose_csv_file() -> Path:
             "Не удалось открыть диалог выбора файла. Передайте путь к CSV аргументом."
         ) from error
 
-    # Определяем начальную папку для диалогового окна
+    # Приоритет: аргумент от меню Unity, переменная окружения, ручная настройка.
     initial_dir = ""
-    if PREFERRED_CSV_DIR is not None:
-        resolved_pref = PREFERRED_CSV_DIR.expanduser().resolve()
-        if resolved_pref.is_dir():
-            initial_dir = str(resolved_pref)
+    environment_directory = os.environ.get("SIMULATION_CSV_DIR")
+    candidates = (
+        initial_directory,
+        Path(environment_directory) if environment_directory else None,
+        PREFERRED_CSV_DIR,
+    )
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        resolved_candidate = candidate.expanduser().resolve()
+        if resolved_candidate.is_dir():
+            initial_dir = str(resolved_candidate)
+            break
 
     root = Tk()
     root.withdraw()
@@ -424,7 +442,10 @@ def main() -> int:
         return 2
 
     try:
-        csv_path = (arguments.csv_file or choose_csv_file()).expanduser().resolve()
+        csv_path = (
+            arguments.csv_file
+            or choose_csv_file(arguments.initial_directory)
+        ).expanduser().resolve()
         data = read_trajectory(csv_path)
 
         if arguments.list_objects:

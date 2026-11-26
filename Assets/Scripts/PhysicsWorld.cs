@@ -4,9 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using UnityEngine;
-#if UNITY_EDITOR
-using UnityEditor;
-#endif
+using UnityEngine.SceneManagement;
 
 public readonly struct PhysicsStepDiagnostics
 {
@@ -58,6 +56,8 @@ public class PhysicsWorld : MonoBehaviour, IForceEvaluator
     public bool recordTrajectory = true;
     [Min(1)] public int sampleEveryFixedStep = 1;
     public string outputDirectoryName = "NumericalMethodTrajectories";
+    [Tooltip("Absolute CSV output folder selected in the start menu. Leave empty to use Application.persistentDataPath/outputDirectoryName.")]
+    public string outputDirectoryPath = "";
 
     [Header("Experiment Timer")]
     [Tooltip("Stop Play Mode (or quit a build) after the configured amount of simulated time.")]
@@ -85,6 +85,11 @@ public class PhysicsWorld : MonoBehaviour, IForceEvaluator
     public PhysicsStepDiagnostics LastStepDiagnostics { get; private set; }
     public string LastSavedTrajectoryPath { get; private set; }
 
+    void Awake()
+    {
+        SimulationSessionSettings.TryApplyTo(this);
+    }
+
     void Start()
     {
         allObjects = FindObjectsByType<PhysicsObject>();
@@ -98,9 +103,7 @@ public class PhysicsWorld : MonoBehaviour, IForceEvaluator
         }
 
         SelectIntegrator();
-        trajectoryRecorder = new TrajectoryRecorder(
-            Application.persistentDataPath,
-            outputDirectoryName);
+        trajectoryRecorder = new TrajectoryRecorder(ResolveOutputDirectory());
         BeginTrajectoryRecording();
         RecordInitialState();
 
@@ -288,28 +291,16 @@ public class PhysicsWorld : MonoBehaviour, IForceEvaluator
         if (experimentCompleted) return;
 
         experimentCompleted = true;
+
         string savedPath = FlushTrajectory();
+
         Debug.Log(
             $"Experiment completed at simulated time {simulationTime:0.#########} s." +
             (string.IsNullOrEmpty(savedPath) ? "" : $" CSV: {savedPath}"));
 
-        enabled = false;
-#if UNITY_EDITOR
-        EditorApplication.delayCall += ExitPlayMode;
-#else
-        Application.Quit();
-#endif
+        // Переходим на сцену меню
+        SceneManager.LoadScene("SampleScene");
     }
-
-#if UNITY_EDITOR
-    private static void ExitPlayMode()
-    {
-        if (EditorApplication.isPlaying)
-        {
-            EditorApplication.isPlaying = false;
-        }
-    }
-#endif
 
     private void CaptureIntegratedStates()
     {
@@ -360,6 +351,19 @@ public class PhysicsWorld : MonoBehaviour, IForceEvaluator
             solveRopeConstraints);
     }
 
+    private string ResolveOutputDirectory()
+    {
+        if (!string.IsNullOrWhiteSpace(outputDirectoryPath))
+        {
+            return Path.GetFullPath(outputDirectoryPath.Trim());
+        }
+
+        string safeDirectoryName = string.IsNullOrWhiteSpace(outputDirectoryName)
+            ? "NumericalMethodTrajectories"
+            : outputDirectoryName.Trim();
+        return Path.Combine(Application.persistentDataPath, safeDirectoryName);
+    }
+
     private string FlushTrajectory()
     {
         if (trajectoryRecorder == null) return null;
@@ -405,12 +409,9 @@ public class PhysicsWorld : MonoBehaviour, IForceEvaluator
         private bool ropeConstraintsEnabled;
         private int sampleCount;
 
-        public TrajectoryRecorder(string persistentDataPath, string directoryName)
+        public TrajectoryRecorder(string outputDirectory)
         {
-            string safeDirectoryName = string.IsNullOrWhiteSpace(directoryName)
-                ? "NumericalMethodTrajectories"
-                : directoryName.Trim();
-            outputDirectory = Path.Combine(persistentDataPath, safeDirectoryName);
+            this.outputDirectory = outputDirectory;
 
             excelCulture = CultureInfo.CurrentCulture;
             string listSeparator = excelCulture.TextInfo.ListSeparator;
