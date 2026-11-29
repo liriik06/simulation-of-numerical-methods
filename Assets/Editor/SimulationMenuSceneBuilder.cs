@@ -500,7 +500,10 @@ public static class SimulationMenuSceneBuilder
         dropdown.template = templateRect;
         dropdown.captionText = caption;
         dropdown.itemText = itemLabel;
-        dropdown.itemImage = itemImage;
+
+        // Не назначаем itemImage: пункты содержат только текст.
+        dropdown.itemImage = null;
+
         dropdown.transition = UnityEngine.UI.Selectable.Transition.ColorTint;
         UnityEngine.UI.ColorBlock dropdownColors = dropdown.colors;
         dropdownColors.normalColor = FieldColor;
