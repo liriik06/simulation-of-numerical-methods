@@ -16,6 +16,17 @@ public static class SimulationMenuSceneBuilder
     private const string PendulumScenePath = "Assets/Scenes/PendulumOnANonElasticRopeScene.unity";
     private const string FontAssetPath = "Assets/UI/Fonts/LiberationSans Cyrillic SDF.asset";
 
+    // Experimental scenes used by the current research plan.
+    // Rebuild Start Menu adds these to Build Settings when the assets exist.
+    private static readonly string[] ExperimentScenePaths =
+    {
+        "Assets/Scenes/FallingObject.unity",
+        "Assets/Scenes/BallisticMovement.unity",
+        PendulumScenePath,
+        "Assets/Scenes/CollisionOfPendulums.unity",
+        "Assets/Scenes/ChainOfPendulums.unity"
+    };
+
     private static readonly Color BackgroundColor = new Color32(12, 20, 35, 255);
     private static readonly Color PanelColor = new Color32(24, 36, 57, 248);
     private static readonly Color FieldColor = new Color32(37, 53, 79, 255);
@@ -76,7 +87,8 @@ public static class SimulationMenuSceneBuilder
         panelRect.anchorMin = panelRect.anchorMax = new Vector2(0.5f, 0.5f);
         panelRect.pivot = new Vector2(0.5f, 0.5f);
         panelRect.anchoredPosition = Vector2.zero;
-        panelRect.sizeDelta = new Vector2(880f, 940f);
+        // A little taller than the previous panel to fit the time-step controls.
+        panelRect.sizeDelta = new Vector2(880f, 1000f);
 
         UnityEngine.UI.Image panelImage = panel.GetComponent<UnityEngine.UI.Image>();
         panelImage.color = PanelColor;
@@ -84,7 +96,7 @@ public static class SimulationMenuSceneBuilder
 
         UnityEngine.UI.VerticalLayoutGroup layout = panel.GetComponent<UnityEngine.UI.VerticalLayoutGroup>();
         layout.padding = new RectOffset(48, 48, 34, 34);
-        layout.spacing = 12f;
+        layout.spacing = 8f;
         layout.childAlignment = TextAnchor.UpperCenter;
         layout.childControlWidth = true;
         layout.childControlHeight = true;
@@ -128,6 +140,32 @@ public static class SimulationMenuSceneBuilder
             FontStyles.Normal,
             MutedTextColor,
             22f);
+
+        // Fixed time-step selection: one ToggleGroup with three mutually exclusive options.
+        CreateSectionLabel(panel.transform, "FixedTimeStepLabel", "Длительность физического шага", font);
+        UnityEngine.UI.ToggleGroup fixedTimeStepToggleGroup =
+            CreateFixedTimeStepToggleGroup(panel.transform, "FixedTimeStepToggleGroup");
+        UnityEngine.UI.Toggle fixedStep002Toggle = CreateFixedTimeStepToggle(
+            fixedTimeStepToggleGroup.transform,
+            "FixedStep002Toggle",
+            "0,02 с",
+            font);
+        UnityEngine.UI.Toggle fixedStep001Toggle = CreateFixedTimeStepToggle(
+            fixedTimeStepToggleGroup.transform,
+            "FixedStep001Toggle",
+            "0,01 с",
+            font);
+        UnityEngine.UI.Toggle fixedStep0005Toggle = CreateFixedTimeStepToggle(
+            fixedTimeStepToggleGroup.transform,
+            "FixedStep0005Toggle",
+            "0,005 с",
+            font);
+
+        fixedStep002Toggle.group = fixedTimeStepToggleGroup;
+        fixedStep001Toggle.group = fixedTimeStepToggleGroup;
+        fixedStep0005Toggle.group = fixedTimeStepToggleGroup;
+        fixedTimeStepToggleGroup.allowSwitchOff = false;
+        fixedStep002Toggle.SetIsOnWithoutNotify(true);
 
         CreateSectionLabel(panel.transform, "OutputLabel", "Папка сохранения CSV", font);
         TMP_Text outputDirectory = CreateText(
@@ -190,6 +228,10 @@ public static class SimulationMenuSceneBuilder
         Assign(serializedController, "startButton", startButton);
         Assign(serializedController, "chooseOutputDirectoryButton", chooseFolderButton);
         Assign(serializedController, "openPlotterButton", plotterButton);
+        Assign(serializedController, "fixedTimeStepToggleGroup", fixedTimeStepToggleGroup);
+        Assign(serializedController, "fixedStep002Toggle", fixedStep002Toggle);
+        Assign(serializedController, "fixedStep001Toggle", fixedStep001Toggle);
+        Assign(serializedController, "fixedStep0005Toggle", fixedStep0005Toggle);
         serializedController.ApplyModifiedPropertiesWithoutUndo();
 
         EnsureEventSystem();
@@ -199,7 +241,7 @@ public static class SimulationMenuSceneBuilder
         EditorSceneManager.SaveScene(scene);
         AssetDatabase.SaveAssets();
         Selection.activeGameObject = root;
-        Debug.Log("Simulation start menu rebuilt in SampleScene and simulation scenes added to Build Settings.");
+        Debug.Log("Simulation start menu rebuilt in SampleScene; time-step toggles assigned and experiment scenes checked in Build Settings.");
     }
 
     private static TMP_FontAsset GetOrCreateCyrillicFont()
@@ -215,6 +257,12 @@ public static class SimulationMenuSceneBuilder
 
         Font sourceFont = AssetDatabase.LoadAssetAtPath<Font>(
             "Assets/TextMesh Pro/Fonts/LiberationSans.ttf");
+        if (sourceFont == null)
+        {
+            throw new System.InvalidOperationException(
+                "Не найден исходный шрифт Assets/TextMesh Pro/Fonts/LiberationSans.ttf.");
+        }
+
         TMP_FontAsset fontAsset = TMP_FontAsset.CreateFontAsset(
             sourceFont,
             90,
@@ -310,6 +358,129 @@ public static class SimulationMenuSceneBuilder
         element.preferredHeight = height;
         element.minHeight = height;
         return text;
+    }
+
+    private static UnityEngine.UI.ToggleGroup CreateFixedTimeStepToggleGroup(
+        Transform parent,
+        string name)
+    {
+        GameObject groupObject = CreateUiObject(
+            name,
+            parent,
+            typeof(UnityEngine.UI.ToggleGroup),
+            typeof(UnityEngine.UI.HorizontalLayoutGroup),
+            typeof(UnityEngine.UI.LayoutElement));
+
+        UnityEngine.UI.LayoutElement element = groupObject.GetComponent<UnityEngine.UI.LayoutElement>();
+        element.preferredHeight = 50f;
+        element.minHeight = 50f;
+
+        UnityEngine.UI.HorizontalLayoutGroup layout =
+            groupObject.GetComponent<UnityEngine.UI.HorizontalLayoutGroup>();
+        layout.padding = new RectOffset(0, 0, 0, 0);
+        layout.spacing = 12f;
+        layout.childAlignment = TextAnchor.MiddleCenter;
+        layout.childControlWidth = true;
+        layout.childControlHeight = true;
+        layout.childForceExpandWidth = true;
+        layout.childForceExpandHeight = true;
+
+        UnityEngine.UI.ToggleGroup toggleGroup = groupObject.GetComponent<UnityEngine.UI.ToggleGroup>();
+        toggleGroup.allowSwitchOff = false;
+        return toggleGroup;
+    }
+
+    private static UnityEngine.UI.Toggle CreateFixedTimeStepToggle(
+        Transform parent,
+        string name,
+        string label,
+        TMP_FontAsset font)
+    {
+        GameObject toggleObject = CreateUiObject(
+            name,
+            parent,
+            typeof(CanvasRenderer),
+            typeof(UnityEngine.UI.Image),
+            typeof(UnityEngine.UI.Toggle),
+            typeof(UnityEngine.UI.LayoutElement));
+
+        UnityEngine.UI.Image background = toggleObject.GetComponent<UnityEngine.UI.Image>();
+        background.color = FieldColor;
+
+        UnityEngine.UI.LayoutElement layout = toggleObject.GetComponent<UnityEngine.UI.LayoutElement>();
+        layout.minHeight = 50f;
+        layout.preferredHeight = 50f;
+        layout.flexibleWidth = 1f;
+
+        UnityEngine.UI.Toggle toggle = toggleObject.GetComponent<UnityEngine.UI.Toggle>();
+        toggle.targetGraphic = background;
+        toggle.transition = UnityEngine.UI.Selectable.Transition.ColorTint;
+
+        UnityEngine.UI.ColorBlock colors = toggle.colors;
+        colors.normalColor = FieldColor;
+        colors.highlightedColor = FieldHighlightColor;
+        colors.pressedColor = Color.Lerp(FieldColor, Color.black, 0.2f);
+        colors.selectedColor = FieldHighlightColor;
+        colors.disabledColor = new Color(FieldColor.r, FieldColor.g, FieldColor.b, 0.4f);
+        colors.colorMultiplier = 1f;
+        toggle.colors = colors;
+
+        // Checkbox square.
+        GameObject checkBackgroundObject = CreateUiObject(
+            "Check Background",
+            toggleObject.transform,
+            typeof(CanvasRenderer),
+            typeof(UnityEngine.UI.Image));
+        RectTransform checkBackgroundRect = checkBackgroundObject.GetComponent<RectTransform>();
+        checkBackgroundRect.anchorMin = checkBackgroundRect.anchorMax = new Vector2(0f, 0.5f);
+        checkBackgroundRect.pivot = new Vector2(0f, 0.5f);
+        checkBackgroundRect.anchoredPosition = new Vector2(12f, 0f);
+        checkBackgroundRect.sizeDelta = new Vector2(22f, 22f);
+
+        UnityEngine.UI.Image checkBackground = checkBackgroundObject.GetComponent<UnityEngine.UI.Image>();
+        checkBackground.color = SecondaryButtonColor;
+        checkBackground.raycastTarget = false;
+
+        GameObject checkmarkObject = CreateUiObject(
+            "Checkmark",
+            checkBackgroundObject.transform,
+            typeof(CanvasRenderer),
+            typeof(TextMeshProUGUI));
+        Stretch(checkmarkObject.GetComponent<RectTransform>(), 1f, 1f, 1f, 1f);
+
+        TextMeshProUGUI checkmark = checkmarkObject.GetComponent<TextMeshProUGUI>();
+        checkmark.font = font;
+        checkmark.text = "✓";
+        checkmark.fontSize = 19f;
+        checkmark.fontStyle = FontStyles.Bold;
+        checkmark.color = AccentHighlightColor;
+        checkmark.alignment = TextAlignmentOptions.Center;
+        checkmark.raycastTarget = false;
+        toggle.graphic = checkmark;
+
+        // Label next to the checkbox.
+        GameObject labelObject = CreateUiObject(
+            "Label",
+            toggleObject.transform,
+            typeof(CanvasRenderer),
+            typeof(TextMeshProUGUI));
+        RectTransform labelRect = labelObject.GetComponent<RectTransform>();
+        labelRect.anchorMin = Vector2.zero;
+        labelRect.anchorMax = Vector2.one;
+        labelRect.offsetMin = new Vector2(48f, 2f);
+        labelRect.offsetMax = new Vector2(-6f, -2f);
+
+        TextMeshProUGUI labelText = labelObject.GetComponent<TextMeshProUGUI>();
+        labelText.font = font;
+        labelText.text = label;
+        labelText.fontSize = 18f;
+        labelText.fontStyle = FontStyles.Bold;
+        labelText.color = TextColor;
+        labelText.alignment = TextAlignmentOptions.MidlineLeft;
+        labelText.textWrappingMode = TextWrappingModes.NoWrap;
+        labelText.raycastTarget = false;
+
+        return toggle;
     }
 
     private static UnityEngine.UI.Button CreateButton(
@@ -592,16 +763,66 @@ public static class SimulationMenuSceneBuilder
 
     private static void EnsureBuildSettings()
     {
-        List<EditorBuildSettingsScene> scenes = EditorBuildSettings.scenes.ToList();
-        scenes.RemoveAll(scene => scene.path == MenuScenePath || scene.path == PendulumScenePath);
-        scenes.Insert(0, new EditorBuildSettingsScene(MenuScenePath, true));
-        scenes.Insert(1, new EditorBuildSettingsScene(PendulumScenePath, true));
+        EditorBuildSettingsScene[] previousScenes = EditorBuildSettings.scenes;
+        List<EditorBuildSettingsScene> scenes = new List<EditorBuildSettingsScene>();
+        HashSet<string> addedPaths = new HashSet<string>();
+
+        AddBuildScene(scenes, addedPaths, MenuScenePath, true);
+
+        foreach (string scenePath in ExperimentScenePaths)
+        {
+            AddBuildScene(scenes, addedPaths, scenePath, true);
+        }
+
+        // Keep any other scenes that were already configured in Build Settings.
+        foreach (EditorBuildSettingsScene existingScene in previousScenes)
+        {
+            if (existingScene == null || string.IsNullOrWhiteSpace(existingScene.path))
+            {
+                continue;
+            }
+
+            if (addedPaths.Add(existingScene.path))
+            {
+                scenes.Add(existingScene);
+            }
+        }
+
         EditorBuildSettings.scenes = scenes.ToArray();
+    }
+
+    private static void AddBuildScene(
+        List<EditorBuildSettingsScene> scenes,
+        HashSet<string> addedPaths,
+        string scenePath,
+        bool enabled)
+    {
+        if (!addedPaths.Add(scenePath))
+        {
+            return;
+        }
+
+        SceneAsset sceneAsset = AssetDatabase.LoadAssetAtPath<SceneAsset>(scenePath);
+        if (sceneAsset == null)
+        {
+            addedPaths.Remove(scenePath);
+            Debug.LogWarning($"SimulationMenuSceneBuilder: scene asset not found: {scenePath}");
+            return;
+        }
+
+        scenes.Add(new EditorBuildSettingsScene(scenePath, enabled));
     }
 
     private static void Assign(SerializedObject serializedObject, string propertyName, Object value)
     {
-        serializedObject.FindProperty(propertyName).objectReferenceValue = value;
+        SerializedProperty property = serializedObject.FindProperty(propertyName);
+        if (property == null)
+        {
+            Debug.LogError($"SimulationMenuSceneBuilder: serialized field '{propertyName}' was not found.");
+            return;
+        }
+
+        property.objectReferenceValue = value;
     }
 
     private static void Stretch(

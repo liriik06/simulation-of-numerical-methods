@@ -8,28 +8,35 @@ using UnityEngine.SceneManagement;
 
 public readonly struct PhysicsStepDiagnostics
 {
-    public readonly float time;
+    public readonly double time;
     public readonly float energyBeforeIntegration;
     public readonly float energyAfterIntegration;
     public readonly float energyAfterCollisions;
+    public readonly float energyAfterRopePositionConstraints;
     public readonly float energyAfterRopeConstraints;
 
     public float IntegratorEnergyDelta => energyAfterIntegration - energyBeforeIntegration;
     public float CollisionEnergyDelta => energyAfterCollisions - energyAfterIntegration;
+    public float RopePositionEnergyDelta =>
+        energyAfterRopePositionConstraints - energyAfterCollisions;
+    public float RopeVelocityEnergyDelta =>
+        energyAfterRopeConstraints - energyAfterRopePositionConstraints;
     public float RopeConstraintEnergyDelta => energyAfterRopeConstraints - energyAfterCollisions;
     public float TotalConstraintEnergyDelta => energyAfterRopeConstraints - energyAfterIntegration;
 
     public PhysicsStepDiagnostics(
-        float time,
+        double time,
         float energyBeforeIntegration,
         float energyAfterIntegration,
         float energyAfterCollisions,
+        float energyAfterRopePositionConstraints,
         float energyAfterRopeConstraints)
     {
         this.time = time;
         this.energyBeforeIntegration = energyBeforeIntegration;
         this.energyAfterIntegration = energyAfterIntegration;
         this.energyAfterCollisions = energyAfterCollisions;
+        this.energyAfterRopePositionConstraints = energyAfterRopePositionConstraints;
         this.energyAfterRopeConstraints = energyAfterRopeConstraints;
     }
 }
@@ -152,9 +159,17 @@ public class PhysicsWorld : MonoBehaviour, IForceEvaluator
         }
         float energyAfterCollisions = CalculateMechanicalEnergy();
 
+        // Rope constraints are split into two phases so their energy effects
+        // can be measured independently.
         if (solveRopeConstraints)
         {
-            ResolveRopeConstraints();
+            ResolveRopePositionConstraints();
+        }
+        float energyAfterRopePositionConstraints = CalculateMechanicalEnergy();
+
+        if (solveRopeConstraints)
+        {
+            ResolveRopeVelocityConstraints();
         }
         float energyAfterRopeConstraints = CalculateMechanicalEnergy();
 
@@ -166,6 +181,7 @@ public class PhysicsWorld : MonoBehaviour, IForceEvaluator
             energyBeforeIntegration,
             energyAfterIntegration,
             energyAfterCollisions,
+            energyAfterRopePositionConstraints,
             energyAfterRopeConstraints);
 
         bool isScheduledSample = fixedStepIndex % Mathf.Max(1, sampleEveryFixedStep) == 0;
@@ -278,6 +294,7 @@ public class PhysicsWorld : MonoBehaviour, IForceEvaluator
             energyBeforeIntegration: initialEnergy,
             energyAfterIntegration: initialEnergy,
             energyAfterCollisions: initialEnergy,
+            energyAfterRopePositionConstraints: initialEnergy,
             energyAfterRopeConstraints: initialEnergy);
 
         if (recordTrajectory)
@@ -449,8 +466,10 @@ public class PhysicsWorld : MonoBehaviour, IForceEvaluator
                 "correction_distance", "velocity_x", "velocity_y",
                 "body_kinetic_energy", "body_potential_energy", "body_mechanical_energy",
                 "world_energy_before_integration", "world_energy_after_integration",
-                "world_energy_after_collisions", "world_energy_after_rope_constraints",
+                "world_energy_after_collisions", "world_energy_after_rope_position_constraints",
+                "world_energy_after_rope_constraints",
                 "integrator_energy_delta", "collision_energy_delta",
+                "rope_position_energy_delta", "rope_velocity_energy_delta",
                 "rope_constraint_energy_delta", "total_constraint_energy_delta");
         }
 
@@ -516,11 +535,17 @@ public class PhysicsWorld : MonoBehaviour, IForceEvaluator
             AppendSeparator();
             AppendFloat(csv, diagnostics.energyAfterCollisions);
             AppendSeparator();
+            AppendFloat(csv, diagnostics.energyAfterRopePositionConstraints);
+            AppendSeparator();
             AppendFloat(csv, diagnostics.energyAfterRopeConstraints);
             AppendSeparator();
             AppendFloat(csv, diagnostics.IntegratorEnergyDelta);
             AppendSeparator();
             AppendFloat(csv, diagnostics.CollisionEnergyDelta);
+            AppendSeparator();
+            AppendFloat(csv, diagnostics.RopePositionEnergyDelta);
+            AppendSeparator();
+            AppendFloat(csv, diagnostics.RopeVelocityEnergyDelta);
             AppendSeparator();
             AppendFloat(csv, diagnostics.RopeConstraintEnergyDelta);
             AppendSeparator();
@@ -593,85 +618,140 @@ public class PhysicsWorld : MonoBehaviour, IForceEvaluator
         }
     }
 
-    // --- НОВОЕ: Метод решения ограничений (Distance Constraints) ---
-    private void ResolveRopeConstraints()
+    // First rope phase: correct positions only.
+    // Its energy delta is measured separately from velocity correction.
+    private void ResolveRopePositionConstraints()
     {
         if (allRopes == null) return;
 
-        foreach (var rope in allRopes)
+        foreach (RopeJoint rope in allRopes)
         {
-            if (rope == null || rope.ownerObject == null) continue;
-
-            CustomBody2D bodyA = rope.ownerObject.body;
-            CustomBody2D bodyB = rope.connectedBody != null ? rope.connectedBody.body : null;
-
-            Vector2 posA = bodyA.position;
-            // Если второго тела нет, то точка B статична в мировых координатах
-            Vector2 posB = bodyB != null ? bodyB.position : rope.worldAnchorB;
-
-            Vector2 delta = posA - posB;
-            float currentDistance = delta.magnitude;
-
-            if (currentDistance < 0.0001f) continue;
-
-            float error = 0f;
-            bool violatesConstraint = false;
-
-            if (rope.isRigidRod)
+            if (!TryGetRopeGeometry(
+                    rope,
+                    out CustomBody2D bodyA,
+                    out CustomBody2D bodyB,
+                    out Vector2 delta,
+                    out float currentDistance))
             {
-                // Стержень: корректируем и растяжение, и сжатие
-                error = currentDistance - rope.length;
-                violatesConstraint = Mathf.Abs(error) > 0.001f;
-            }
-            else
-            {
-                // Верёвка: сопротивляется ТОЛЬКО растяжению (когда длина больше целевой)
-                if (currentDistance > rope.length)
-                {
-                    error = currentDistance - rope.length;
-                    violatesConstraint = true;
-                }
+                continue;
             }
 
-            if (violatesConstraint)
+            float error = currentDistance - rope.length;
+            bool violatesConstraint = rope.isRigidRod
+                ? Mathf.Abs(error) > 0.001f
+                : error > 0f;
+
+            if (!violatesConstraint) continue;
+
+            float invMassA = bodyA.InverseMass;
+            float invMassB = bodyB != null ? bodyB.InverseMass : 0f;
+            float totalInverseMass = invMassA + invMassB;
+
+            if (totalInverseMass <= 0f) continue;
+
+            Vector2 normal = delta / currentDistance;
+            Vector2 correction = normal * (error / totalInverseMass);
+
+            if (!bodyA.isStatic)
             {
-                Vector2 normal = delta.normalized;
+                bodyA.position -= correction * invMassA;
+            }
 
-                float invMassA = bodyA.InverseMass;
-                float invMassB = bodyB != null ? bodyB.InverseMass : 0f;
-                float totalInverseMass = invMassA + invMassB;
-
-                if (totalInverseMass <= 0f) continue;
-
-                // Коррекция позиций (распределяем ошибку пропорционально массам)
-                Vector2 correction = normal * (error / totalInverseMass);
-
-                if (!bodyA.isStatic)
-                {
-                    bodyA.position -= correction * invMassA;
-                }
-                if (bodyB != null && !bodyB.isStatic)
-                {
-                    bodyB.position += correction * invMassB;
-                }
-
-                // Гасим скорость вдоль оси верёвки (чтобы энергия не улетавaла в бесконечность)
-                Vector2 velA = bodyA.velocity;
-                Vector2 velB = bodyB != null ? bodyB.velocity : Vector2.zero;
-                Vector2 relativeVelocity = velA - velB;
-
-                float velocityAlongNormal = Vector2.Dot(relativeVelocity, normal);
-
-                // Гасим только если они удаляются друг от друга при натяжении
-                Vector2 dampImpulse = normal * (velocityAlongNormal / totalInverseMass);
-
-                if (!bodyA.isStatic) bodyA.velocity -= dampImpulse * invMassA;
-                if (bodyB != null && !bodyB.isStatic)
-                {
-                    bodyB.velocity += dampImpulse * invMassB;
-                } // или просто standard subtraction
+            if (bodyB != null && !bodyB.isStatic)
+            {
+                bodyB.position += correction * invMassB;
             }
         }
+    }
+
+    // Second rope phase: correct velocities only, using the positions after
+    // all rope position corrections have been applied.
+    private void ResolveRopeVelocityConstraints()
+    {
+        if (allRopes == null) return;
+
+        foreach (RopeJoint rope in allRopes)
+        {
+            if (!TryGetRopeGeometry(
+                    rope,
+                    out CustomBody2D bodyA,
+                    out CustomBody2D bodyB,
+                    out Vector2 delta,
+                    out float currentDistance))
+            {
+                continue;
+            }
+
+            // A rigid rod constrains radial velocity in both directions.
+            // A rope constrains outward radial velocity only while taut.
+            bool constraintIsActive = rope.isRigidRod ||
+                                      currentDistance >= rope.length - 0.001f;
+            if (!constraintIsActive) continue;
+
+            float invMassA = bodyA.InverseMass;
+            float invMassB = bodyB != null ? bodyB.InverseMass : 0f;
+            float totalInverseMass = invMassA + invMassB;
+
+            if (totalInverseMass <= 0f) continue;
+
+            Vector2 normal = delta / currentDistance;
+            Vector2 velA = bodyA.velocity;
+            Vector2 velB = bodyB != null ? bodyB.velocity : Vector2.zero;
+            Vector2 relativeVelocity = velA - velB;
+
+            float velocityAlongNormal = Vector2.Dot(relativeVelocity, normal);
+
+            // For a rope, only positive radial velocity stretches the rope.
+            // A rigid rod must suppress both inward and outward radial motion.
+            bool shouldCorrectVelocity = rope.isRigidRod
+                ? Mathf.Abs(velocityAlongNormal) > 0.00001f
+                : velocityAlongNormal > 0.00001f;
+
+            if (!shouldCorrectVelocity) continue;
+
+            Vector2 impulse = normal * (velocityAlongNormal / totalInverseMass);
+
+            if (!bodyA.isStatic)
+            {
+                bodyA.velocity -= impulse * invMassA;
+            }
+
+            if (bodyB != null && !bodyB.isStatic)
+            {
+                bodyB.velocity += impulse * invMassB;
+            }
+        }
+    }
+
+    // Returns the two bodies and the current geometry of a rope constraint.
+    // If connectedBody is null, bodyB is null and worldAnchorB is used.
+    private bool TryGetRopeGeometry(
+        RopeJoint rope,
+        out CustomBody2D bodyA,
+        out CustomBody2D bodyB,
+        out Vector2 delta,
+        out float currentDistance)
+    {
+        bodyA = null;
+        bodyB = null;
+        delta = Vector2.zero;
+        currentDistance = 0f;
+
+        if (rope == null || rope.ownerObject == null || rope.ownerObject.body == null)
+        {
+            return false;
+        }
+
+        bodyA = rope.ownerObject.body;
+        bodyB = rope.connectedBody != null ? rope.connectedBody.body : null;
+
+        Vector2 posA = bodyA.position;
+        Vector2 posB = bodyB != null ? bodyB.position : rope.worldAnchorB;
+
+        delta = posA - posB;
+        currentDistance = delta.magnitude;
+
+        return currentDistance >= 0.0001f;
     }
 
     private void ResolveSATCollisions()

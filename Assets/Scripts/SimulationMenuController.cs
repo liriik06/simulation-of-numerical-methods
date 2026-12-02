@@ -6,6 +6,7 @@ using System.Text;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 #if UNITY_EDITOR
 using UnityEditor;
 #endif
@@ -15,16 +16,26 @@ public sealed class SimulationMenuController : MonoBehaviour
     [Header("Controls")]
     [SerializeField] private TMP_Dropdown methodDropdown;
     [SerializeField] private TMP_Dropdown sceneDropdown;
-    [SerializeField] private UnityEngine.UI.Slider durationSlider;
+    [SerializeField] private Slider durationSlider;
     [SerializeField] private TMP_Text durationValueText;
     [SerializeField] private TMP_Text outputDirectoryText;
     [SerializeField] private TMP_Text statusText;
-    [SerializeField] private UnityEngine.UI.Button startButton;
-    [SerializeField] private UnityEngine.UI.Button chooseOutputDirectoryButton;
-    [SerializeField] private UnityEngine.UI.Button openPlotterButton;
+    [SerializeField] private Button startButton;
+    [SerializeField] private Button chooseOutputDirectoryButton;
+    [SerializeField] private Button openPlotterButton;
+
+    [Header("Fixed Time Step")]
+    [SerializeField] private ToggleGroup fixedTimeStepToggleGroup;
+    [SerializeField] private Toggle fixedStep002Toggle;
+    [SerializeField] private Toggle fixedStep001Toggle;
+    [SerializeField] private Toggle fixedStep0005Toggle;
+
+    private const float DefaultFixedTimeStep = 0.02f;
+    private const string FixedTimeStepPreferenceKey = "Simulation.FixedTimeStep";
 
     private readonly List<string> simulationScenePaths = new List<string>();
     private string selectedOutputDirectory;
+    private float selectedFixedTimeStep = DefaultFixedTimeStep;
 
     private static readonly string[] MethodDisplayNames =
     {
@@ -38,6 +49,7 @@ public sealed class SimulationMenuController : MonoBehaviour
     {
         PopulateMethodDropdown();
         PopulateSceneDropdown();
+        InitializeFixedTimeStepToggles();
 
         durationSlider.minValue = 5f;
         durationSlider.maxValue = 3600f;
@@ -65,6 +77,15 @@ public sealed class SimulationMenuController : MonoBehaviour
         {
             durationSlider.onValueChanged.RemoveListener(UpdateDurationLabel);
         }
+
+        if (fixedStep002Toggle != null)
+            fixedStep002Toggle.onValueChanged.RemoveListener(OnFixedStep002Changed);
+
+        if (fixedStep001Toggle != null)
+            fixedStep001Toggle.onValueChanged.RemoveListener(OnFixedStep001Changed);
+
+        if (fixedStep0005Toggle != null)
+            fixedStep0005Toggle.onValueChanged.RemoveListener(OnFixedStep0005Changed);
 
         chooseOutputDirectoryButton?.onClick.RemoveListener(ChooseOutputDirectory);
         openPlotterButton?.onClick.RemoveListener(OpenPlotter);
@@ -107,6 +128,81 @@ public sealed class SimulationMenuController : MonoBehaviour
         sceneDropdown.SetValueWithoutNotify(0);
         sceneDropdown.RefreshShownValue();
         sceneDropdown.interactable = simulationScenePaths.Count > 0;
+    }
+
+    private void InitializeFixedTimeStepToggles()
+    {
+        if (fixedTimeStepToggleGroup == null ||
+            fixedStep002Toggle == null ||
+            fixedStep001Toggle == null ||
+            fixedStep0005Toggle == null)
+        {
+            UnityEngine.Debug.LogError(
+                "SimulationMenuController: назначьте ToggleGroup и все три переключателя временного шага в Inspector.",
+                this);
+            selectedFixedTimeStep = DefaultFixedTimeStep;
+            return;
+        }
+
+        fixedTimeStepToggleGroup.allowSwitchOff = true;
+        fixedStep002Toggle.group = fixedTimeStepToggleGroup;
+        fixedStep001Toggle.group = fixedTimeStepToggleGroup;
+        fixedStep0005Toggle.group = fixedTimeStepToggleGroup;
+
+        float savedTimeStep = PlayerPrefs.GetFloat(
+            FixedTimeStepPreferenceKey,
+            DefaultFixedTimeStep);
+
+        selectedFixedTimeStep = NormalizeFixedTimeStep(savedTimeStep);
+
+        // Temporarily allow all toggles to be cleared before selecting the saved value.
+        fixedStep002Toggle.SetIsOnWithoutNotify(false);
+        fixedStep001Toggle.SetIsOnWithoutNotify(false);
+        fixedStep0005Toggle.SetIsOnWithoutNotify(false);
+
+        GetToggleForTimeStep(selectedFixedTimeStep).SetIsOnWithoutNotify(true);
+        fixedTimeStepToggleGroup.allowSwitchOff = false;
+
+        fixedStep002Toggle.onValueChanged.AddListener(OnFixedStep002Changed);
+        fixedStep001Toggle.onValueChanged.AddListener(OnFixedStep001Changed);
+        fixedStep0005Toggle.onValueChanged.AddListener(OnFixedStep0005Changed);
+    }
+
+    private void OnFixedStep002Changed(bool isOn)
+    {
+        if (isOn) SelectFixedTimeStep(0.02f);
+    }
+
+    private void OnFixedStep001Changed(bool isOn)
+    {
+        if (isOn) SelectFixedTimeStep(0.01f);
+    }
+
+    private void OnFixedStep0005Changed(bool isOn)
+    {
+        if (isOn) SelectFixedTimeStep(0.005f);
+    }
+
+    private void SelectFixedTimeStep(float timeStep)
+    {
+        selectedFixedTimeStep = timeStep;
+        PlayerPrefs.SetFloat(FixedTimeStepPreferenceKey, selectedFixedTimeStep);
+
+        SetStatus($"Выбран временной шаг: {selectedFixedTimeStep:0.000} с.", false);
+    }
+
+    private static float NormalizeFixedTimeStep(float value)
+    {
+        if (Mathf.Abs(value - 0.01f) < 0.000001f) return 0.01f;
+        if (Mathf.Abs(value - 0.005f) < 0.000001f) return 0.005f;
+        return DefaultFixedTimeStep;
+    }
+
+    private Toggle GetToggleForTimeStep(float timeStep)
+    {
+        if (Mathf.Approximately(timeStep, 0.01f)) return fixedStep001Toggle;
+        if (Mathf.Approximately(timeStep, 0.005f)) return fixedStep0005Toggle;
+        return fixedStep002Toggle;
     }
 
     private void UpdateDurationLabel(float seconds)
@@ -168,6 +264,12 @@ public sealed class SimulationMenuController : MonoBehaviour
                 methodDropdown.value,
                 0,
                 MethodDisplayNames.Length - 1);
+
+        // PhysicsWorld uses Time.fixedDeltaTime for every simulation step
+        // and writes the same value to the trajectory CSV metadata.
+        Time.fixedDeltaTime = selectedFixedTimeStep;
+        PlayerPrefs.SetFloat(FixedTimeStepPreferenceKey, selectedFixedTimeStep);
+        PlayerPrefs.Save();
 
         SimulationSessionSettings.Configure(
             method,

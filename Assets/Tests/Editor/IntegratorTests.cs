@@ -81,12 +81,38 @@ public static class IntegratorValidation
             energyBeforeIntegration: 10f,
             energyAfterIntegration: 10.5f,
             energyAfterCollisions: 9.75f,
+            energyAfterRopePositionConstraints: 9.6f,
             energyAfterRopeConstraints: 9.5f);
 
-        RequireClose(0.5f, diagnostics.IntegratorEnergyDelta, "Integrator energy delta");
-        RequireClose(-0.75f, diagnostics.CollisionEnergyDelta, "Collision energy delta");
-        RequireClose(-0.25f, diagnostics.RopeConstraintEnergyDelta, "Rope energy delta");
-        RequireClose(-1f, diagnostics.TotalConstraintEnergyDelta, "Total constraint energy delta");
+        RequireClose(
+            0.5f,
+            diagnostics.IntegratorEnergyDelta,
+            "Integrator energy delta");
+
+        RequireClose(
+            -0.75f,
+            diagnostics.CollisionEnergyDelta,
+            "Collision energy delta");
+
+        RequireClose(
+            -0.15f,
+            diagnostics.RopePositionEnergyDelta,
+            "Rope position energy delta");
+
+        RequireClose(
+            -0.1f,
+            diagnostics.RopeVelocityEnergyDelta,
+            "Rope velocity energy delta");
+
+        RequireClose(
+            -0.25f,
+            diagnostics.RopeConstraintEnergyDelta,
+            "Rope energy delta");
+
+        RequireClose(
+            -1f,
+            diagnostics.TotalConstraintEnergyDelta,
+            "Total constraint energy delta");
     }
 
     private static CustomBody2D CreateBody()

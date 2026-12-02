@@ -9,7 +9,19 @@ EditorBuildSettings:
     path: Assets/Scenes/SampleScene.unity
     guid: 8c9cfa26abfee488c85f1582747f6a02
   - enabled: 1
+    path: Assets/Scenes/FallingObject.unity
+    guid: be07608095938fb46899928b052e40b4
+  - enabled: 1
+    path: Assets/Scenes/BallisticMovement.unity
+    guid: 0fac96b3ee526174ca8935efb26e81d7
+  - enabled: 1
     path: Assets/Scenes/PendulumOnANonElasticRopeScene.unity
     guid: 8bd86f3480a2efd48b817cc61fddd678
+  - enabled: 1
+    path: Assets/Scenes/CollisionOfPendulums.unity
+    guid: d75b1b408a94ff34eae2e8146c982134
+  - enabled: 1
+    path: Assets/Scenes/ChainOfPendulums.unity
+    guid: 545f88c0d4e7c6f4da2f367011052813
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 2bcd2660ca9b64942af0de543d8d7100, type: 3}
